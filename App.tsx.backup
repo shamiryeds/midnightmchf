@@ -1,0 +1,490 @@
+import { useState, useCallback, useRef, useEffect } from 'react';
+import anime from 'animejs';
+import GradientBackground from './components/GradientBackground';
+import ParticleBackground from './components/ParticleBackground';
+import MusicPlayer from './components/MusicPlayer';
+import { IconRock, IconPaper, IconScissors, IconFist } from './components/HandIcons';
+
+type GamePhase = 'title' | 'p1_select' | 'p2_select' | 'reveal' | 'reveal_result' | 'write_consequence' | 'show_consequence';
+type HandChoice = 'rock' | 'paper' | 'scissors' | null;
+type ConsequenceType = 'truth' | 'dare' | null;
+type Winner = 'p1' | 'p2' | 'draw' | null;
+
+function determineWinner(p1: HandChoice, p2: HandChoice): Winner {
+  if (p1 === p2) return 'draw';
+  if (
+    (p1 === 'rock' && p2 === 'scissors') ||
+    (p1 === 'paper' && p2 === 'rock') ||
+    (p1 === 'scissors' && p2 === 'paper')
+  ) {
+    return 'p1';
+  }
+  return 'p2';
+}
+
+function handIcon(choice: HandChoice, size?: number) {
+  const props = { size, className: 'text-white' };
+  switch (choice) {
+    case 'rock':
+      return <IconRock {...props} />;
+    case 'paper':
+      return <IconPaper {...props} />;
+    case 'scissors':
+      return <IconScissors {...props} />;
+    default:
+      return <IconFist {...props} size={size || 80} />;
+  }
+}
+
+function handLabel(choice: HandChoice): string {
+  if (!choice) return '???';
+  return choice.toUpperCase();
+}
+
+export default function App() {
+  const [phase, setPhase] = useState<GamePhase>('title');
+  const [p1Choice, setP1Choice] = useState<HandChoice>(null);
+  const [p2Choice, setP2Choice] = useState<HandChoice>(null);
+  const [winner, setWinner] = useState<Winner>(null);
+  const [consequenceType, setConsequenceType] = useState<ConsequenceType>(null);
+  const [writtenPrompt, setWrittenPrompt] = useState('');
+  const [displayedPrompt, setDisplayedPrompt] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const [transitioning, setTransitioning] = useState(false);
+  const [gameStarted, setGameStarted] = useState(false);
+
+  const leftHandRef = useRef<HTMLDivElement>(null);
+  const rightHandRef = useRef<HTMLDivElement>(null);
+
+  const transitionTo = useCallback((nextPhase: GamePhase) => {
+    setTransitioning(true);
+    setTimeout(() => {
+      setPhase(nextPhase);
+      setTransitioning(false);
+    }, 400);
+  }, []);
+
+  const handleStart = () => {
+    setGameStarted(true);
+    setP1Choice(null);
+    setP2Choice(null);
+    setWinner(null);
+    setConsequenceType(null);
+    setWrittenPrompt('');
+    setDisplayedPrompt('');
+    transitionTo('p1_select');
+  };
+
+  const handleP1Select = (choice: HandChoice) => {
+    setP1Choice(choice);
+    transitionTo('p2_select');
+  };
+
+  const handleP2Select = (choice: HandChoice) => {
+    setP2Choice(choice);
+    const winResult = determineWinner(p1Choice, choice);
+    setWinner(winResult);
+    transitionTo('reveal');
+  };
+
+  // Reveal animation effect
+  useEffect(() => {
+    if (phase !== 'reveal') return;
+
+    const tl = anime.timeline({
+      easing: 'easeInOutQuad',
+    });
+
+    tl.add({
+      targets: [leftHandRef.current, rightHandRef.current],
+      rotate: [-10, 10, -10, 0],
+      duration: 600,
+    });
+
+    tl.add({
+      targets: [leftHandRef.current, rightHandRef.current],
+      opacity: [1, 0.3, 1],
+      duration: 300,
+      complete: () => {
+        setPhase('reveal_result');
+      },
+    });
+
+    return () => {
+      tl.pause();
+    };
+  }, [phase]);
+
+  // --- NEW: Winner picks Truth or Dare, then WRITES it ---
+  const handleConsequenceChoice = (type: ConsequenceType) => {
+    setConsequenceType(type);
+    setWrittenPrompt('');
+    transitionTo('write_consequence');
+  };
+
+  const handleSubmitConsequence = () => {
+    if (!writtenPrompt.trim()) return;
+    transitionTo('show_consequence');
+
+    // Typewriter effect for the loser to read
+    setDisplayedPrompt('');
+    setIsTyping(true);
+    const fullPrompt = writtenPrompt.trim();
+
+    setTimeout(() => {
+      let charIndex = 0;
+      const typeInterval = setInterval(() => {
+        charIndex++;
+        setDisplayedPrompt(fullPrompt.slice(0, charIndex));
+        if (charIndex >= fullPrompt.length) {
+          clearInterval(typeInterval);
+          setIsTyping(false);
+        }
+      }, 35);
+    }, 600);
+  };
+
+  const handleDone = () => {
+    transitionTo('title');
+  };
+
+  const handlePlayAgain = () => {
+    setGameStarted(true);
+    setP1Choice(null);
+    setP2Choice(null);
+    setWinner(null);
+    setConsequenceType(null);
+    setWrittenPrompt('');
+    setDisplayedPrompt('');
+    transitionTo('p1_select');
+  };
+
+  const showActualHands = phase === 'reveal_result' || phase === 'write_consequence' || phase === 'show_consequence';
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden">
+      <GradientBackground />
+      <ParticleBackground />
+
+      <div
+        className="relative z-10 w-full h-full flex flex-col items-center justify-center px-6"
+        aria-live="polite"
+      >
+        {/* ==================== TITLE SCREEN ==================== */}
+        {phase === 'title' && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center">
+            <h1
+              className="font-display font-bold text-white tracking-tight"
+              style={{
+                fontSize: 'clamp(40px, 8vw, 64px)',
+                letterSpacing: '-0.03em',
+              }}
+            >
+              Midnight Mischief
+            </h1>
+            <p
+              className="font-body mt-4"
+              style={{
+                color: 'rgba(255,255,255,0.6)',
+                fontSize: '18px',
+              }}
+            >
+              Rock Paper Scissors — with consequences.
+            </p>
+            <button className="glass-btn mt-10" onClick={handleStart}>
+              Start Game
+            </button>
+          </div>
+        )}
+
+        {/* ==================== PLAYER 1 SELECTION ==================== */}
+        {phase === 'p1_select' && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center w-full max-w-[680px]">
+            <h2
+              className="font-display font-semibold text-white"
+              style={{ fontSize: 'clamp(28px, 5vw, 36px)', letterSpacing: '-0.02em' }}
+            >
+              Player 1
+            </h2>
+            <p className="font-body mt-2" style={{ color: 'rgba(255,255,255,0.6)', fontSize: '16px' }}>
+              Choose your weapon
+            </p>
+            <div className="flex flex-col sm:flex-row gap-4 mt-8 w-full">
+              {(['rock', 'paper', 'scissors'] as const).map((choice, i) => (
+                <button
+                  key={choice}
+                  className="glass-card flex-1 flex flex-col items-center justify-center py-8 px-6 cursor-pointer"
+                  style={{
+                    animation: `phaseIn 500ms ease-out ${i * 100}ms forwards`,
+                    opacity: 0,
+                    minHeight: '160px',
+                  }}
+                  onClick={() => handleP1Select(choice)}
+                >
+                  {handIcon(choice, 60)}
+                  <span className="font-display font-medium mt-4 text-white" style={{ fontSize: '18px', letterSpacing: '0.02em' }}>
+                    {choice.charAt(0).toUpperCase() + choice.slice(1)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== PLAYER 2 SELECTION ==================== */}
+        {phase === 'p2_select' && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center w-full max-w-[680px]">
+            <h2
+              className="font-display font-semibold text-white"
+              style={{ fontSize: 'clamp(28px, 5vw, 36px)', letterSpacing: '-0.02em' }}
+            >
+              Player 2
+            </h2>
+            <p className="font-body mt-2" style={{ color: 'rgba(255,255,255,0.6)', fontSize: '16px' }}>
+              Choose your weapon
+            </p>
+            <div className="flex flex-col sm:flex-row gap-4 mt-8 w-full">
+              {(['rock', 'paper', 'scissors'] as const).map((choice, i) => (
+                <button
+                  key={choice}
+                  className="glass-card flex-1 flex flex-col items-center justify-center py-8 px-6 cursor-pointer"
+                  style={{
+                    animation: `phaseIn 500ms ease-out ${i * 100}ms forwards`,
+                    opacity: 0,
+                    minHeight: '160px',
+                  }}
+                  onClick={() => handleP2Select(choice)}
+                >
+                  {handIcon(choice, 60)}
+                  <span className="font-display font-medium mt-4 text-white" style={{ fontSize: '18px', letterSpacing: '0.02em' }}>
+                    {choice.charAt(0).toUpperCase() + choice.slice(1)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== REVEAL SCREEN ==================== */}
+        {(phase === 'reveal' || phase === 'reveal_result') && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center w-full max-w-[680px]">
+            <div className="flex items-center justify-center gap-6 sm:gap-12 w-full">
+              {/* Player 1 Hand */}
+              <div className="flex flex-col items-center">
+                <span className="font-body text-sm mb-3" style={{ color: 'rgba(255,255,255,0.35)', letterSpacing: '0.04em' }}>
+                  Player 1
+                </span>
+                <div
+                  ref={leftHandRef}
+                  className={`flex items-center justify-center transition-opacity duration-300 ${
+                    showActualHands && winner === 'p1' ? 'win-glow rounded-full p-4' : ''
+                  } ${showActualHands && winner === 'p2' ? 'opacity-40' : ''}`}
+                  style={{ minWidth: '100px', minHeight: '100px' }}
+                >
+                  {showActualHands ? handIcon(p1Choice, 80) : handIcon('rock', 80)}
+                </div>
+                <span
+                  className="font-display font-semibold mt-3"
+                  style={{
+                    color: showActualHands && winner === 'p1' ? '#ff1744' : 'rgba(255,255,255,0.6)',
+                    fontSize: '16px',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  {showActualHands ? handLabel(p1Choice) : '???'}
+                </span>
+                {showActualHands && winner === 'p1' && (
+                  <span className="font-display font-bold mt-1" style={{ color: '#ff1744', fontSize: '14px' }}>
+                    WINS!
+                  </span>
+                )}
+              </div>
+
+              {/* VS / DRAW */}
+              <div className="flex flex-col items-center">
+                {showActualHands && winner === 'draw' ? (
+                  <span className="font-display font-bold" style={{ color: 'rgba(255,255,255,0.35)', fontSize: 'clamp(24px, 4vw, 36px)' }}>
+                    DRAW
+                  </span>
+                ) : (
+                  <span className="font-display font-bold" style={{ color: 'rgba(255,255,255,0.2)', fontSize: 'clamp(28px, 5vw, 40px)' }}>
+                    VS
+                  </span>
+                )}
+              </div>
+
+              {/* Player 2 Hand */}
+              <div className="flex flex-col items-center">
+                <span className="font-body text-sm mb-3" style={{ color: 'rgba(255,255,255,0.35)', letterSpacing: '0.04em' }}>
+                  Player 2
+                </span>
+                <div
+                  ref={rightHandRef}
+                  className={`flex items-center justify-center transition-opacity duration-300 ${
+                    showActualHands && winner === 'p2' ? 'win-glow rounded-full p-4' : ''
+                  } ${showActualHands && winner === 'p1' ? 'opacity-40' : ''}`}
+                  style={{ minWidth: '100px', minHeight: '100px' }}
+                >
+                  {showActualHands ? handIcon(p2Choice, 80) : handIcon('rock', 80)}
+                </div>
+                <span
+                  className="font-display font-semibold mt-3"
+                  style={{
+                    color: showActualHands && winner === 'p2' ? '#ff1744' : 'rgba(255,255,255,0.6)',
+                    fontSize: '16px',
+                    letterSpacing: '0.02em',
+                  }}
+                >
+                  {showActualHands ? handLabel(p2Choice) : '???'}
+                </span>
+                {showActualHands && winner === 'p2' && (
+                  <span className="font-display font-bold mt-1" style={{ color: '#ff1744', fontSize: '14px' }}>
+                    WINS!
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Consequence buttons or Play Again */}
+            {showActualHands && (
+              <div
+                className="mt-10 flex flex-col items-center"
+                style={{ opacity: 0, animation: 'phaseIn 500ms ease-out 400ms forwards' }}
+              >
+                {winner === 'draw' ? (
+                  <button className="glass-btn" onClick={handlePlayAgain}>
+                    Play Again
+                  </button>
+                ) : (
+                  <>
+                    <p className="font-body mb-6" style={{ color: 'rgba(255,255,255,0.6)', fontSize: '16px' }}>
+                      {winner === 'p1' ? 'Player 1' : 'Player 2'}, choose your consequence
+                    </p>
+                    <div className="flex gap-4">
+                      <button className="glass-btn" style={{ minWidth: '120px' }} onClick={() => handleConsequenceChoice('truth')}>
+                        Truth
+                      </button>
+                      <button
+                        className="glass-btn"
+                        style={{ minWidth: '120px', borderColor: 'rgba(255, 23, 68, 0.3)' }}
+                        onClick={() => handleConsequenceChoice('dare')}
+                      >
+                        Dare
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================== WRITE CONSEQUENCE (Winner types their own) ==================== */}
+        {phase === 'write_consequence' && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center w-full max-w-[520px]">
+            <div className="consequence-card w-full">
+              <h2
+                className="font-display font-semibold text-white"
+                style={{ fontSize: 'clamp(22px, 4vw, 28px)', letterSpacing: '-0.02em' }}
+              >
+                {(winner === 'p1' ? 'Player 1' : 'Player 2')}, write your{' '}
+                <span style={{ color: '#ff1744' }}>{consequenceType === 'truth' ? 'Truth' : 'Dare'}</span>
+              </h2>
+              <p className="font-body mt-3" style={{ color: 'rgba(255,255,255,0.5)', fontSize: '15px' }}>
+                Make it good — the other player has to answer it.
+              </p>
+
+              <textarea
+                value={writtenPrompt}
+                onChange={(e) => setWrittenPrompt(e.target.value)}
+                placeholder={
+                  consequenceType === 'truth'
+                    ? "e.g. What's the most embarrassing thing you've done this week?"
+                    : "e.g. Do your best impression of a cat for 30 seconds..."
+                }
+                className="font-body w-full mt-6 resize-none focus:outline-none"
+                style={{
+                  background: 'rgba(255,255,255,0.04)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  color: '#ffffff',
+                  fontSize: '16px',
+                  lineHeight: 1.5,
+                  minHeight: '120px',
+                  caretColor: '#ff1744',
+                }}
+                onFocus={(e) => {
+                  e.currentTarget.style.borderColor = 'rgba(255, 23, 68, 0.4)';
+                  e.currentTarget.style.boxShadow = '0 0 20px rgba(255, 23, 68, 0.08)';
+                }}
+                onBlur={(e) => {
+                  e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
+                  e.currentTarget.style.boxShadow = 'none';
+                }}
+              />
+
+              <div className="mt-6" style={{ opacity: 0, animation: 'phaseIn 400ms ease-out 200ms forwards' }}>
+                <button
+                  className="glass-btn"
+                  onClick={handleSubmitConsequence}
+                  disabled={!writtenPrompt.trim()}
+                  style={{
+                    opacity: writtenPrompt.trim() ? 1 : 0.4,
+                    cursor: writtenPrompt.trim() ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  Send it
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== SHOW CONSEQUENCE (Loser reads it) ==================== */}
+        {phase === 'show_consequence' && !transitioning && (
+          <div className="phase-enter text-center flex flex-col items-center w-full max-w-[520px]">
+            <div className="consequence-card w-full">
+              <h2
+                className="font-display font-semibold text-white"
+                style={{ fontSize: 'clamp(22px, 4vw, 28px)', letterSpacing: '-0.02em' }}
+              >
+                {(winner === 'p1' ? 'Player 2' : 'Player 1')}, your{' '}
+                <span style={{ color: '#ff1744' }}>{consequenceType === 'truth' ? 'Truth' : 'Dare'}</span>
+                {' '}is...
+              </h2>
+
+              <div
+                className="mt-6 font-body"
+                style={{
+                  color: 'rgba(255,255,255,0.9)',
+                  fontSize: '20px',
+                  lineHeight: 1.6,
+                  minHeight: '80px',
+                }}
+              >
+                <span className={isTyping ? 'typewriter-cursor' : ''}>
+                  {displayedPrompt || '\u00A0'}
+                </span>
+              </div>
+
+              {!isTyping && displayedPrompt && (
+                <div className="mt-8 flex flex-col items-center gap-4" style={{ opacity: 0, animation: 'phaseIn 500ms ease-out forwards' }}>
+                  <p className="font-body" style={{ color: 'rgba(255,255,255,0.5)', fontSize: '14px' }}>
+                    Complete it, then continue...
+                  </p>
+                  <button className="glass-btn" onClick={handleDone}>
+                    Done
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Floating Music Player */}
+      <MusicPlayer autoPlay={gameStarted} />
+    </div>
+  );
+}
